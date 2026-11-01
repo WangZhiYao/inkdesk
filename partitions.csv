@@ -1,0 +1,9 @@
+# inkdesk-e1001 分区表 (32MB flash)
+# factory 4MB: app ~2.1MB (含 0.9MB 点阵字库), 余量充足;
+# gallery ~28MB: 机身相册 (FATFS + 磨损均衡, ~290 张 .ink, 16KB 簇每张约 98KB),
+# 面板可上传。gallery 尺寸变更后首次挂载自动格式化, 照片需重新上传。
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     0x9000,   0x6000,
+phy_init, data, phy,     0xf000,   0x1000,
+factory,  app,  factory, 0x20000,  0x400000,
+gallery,  data, fat,     0x420000, 0x1BE0000,

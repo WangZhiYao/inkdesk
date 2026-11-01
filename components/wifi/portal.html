@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<!--
+  inkdesk 配网门户页面模板. 由 CMake EMBED_TXTFILES 嵌入固件 (NUL 结尾),
+  portal.c 在标记处拼入动态内容 (标记须唯一, 勿在注释中复写):
+    AP_ROWS 标记      -> 扫描到的网络行 (page_root)
+    MSG_HEAD_END 标记 -> 标记之前的部分 (CSS + main 开头) 供结果页复用 (page_msg)
+  直接用浏览器打开本文件可离线预览 (列表为空, "其他网络"可用).
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f2f4f7" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#15181c" media="(prefers-color-scheme:dark)">
+<title>inkdesk 配网</title>
+<style>
+/* 全内联, 无外部资源; 颜色走 CSS 变量, 自动跟随系统深色 */
+:root {
+  --bg: #f2f4f7; --card: #fff; --fg: #17191c; --fg2: #5c636b; --mut: #9aa1a9;
+  --line: #e3e6ea; --field: #d4d9df; --acc: #3b6ef5; --btn: #17191c; --sel: #eceef2;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15181c; --card: #1e2227; --fg: #e8eaee; --fg2: #a6adb5; --mut: #6d757d;
+    --line: #2a2f35; --field: #3a4048; --acc: #6b93ff; --btn: #e8eaee; --sel: #2a3038;
+  }
+}
+* { box-sizing: border-box; margin: 0 }
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif;
+}
+main { max-width: 420px; margin: 0 auto; padding: 24px 16px 40px }
+.brand { font-size: 11px; letter-spacing: .14em; color: var(--mut); font-weight: 600 }
+h1 { font-size: 22px; margin: 2px 0 14px }
+
+/* 网络列表: 分组卡片, 区域内自滚, 密码区/按钮钉在屏外 */
+.sec { display: flex; align-items: center; margin: 14px 0 6px }
+.sec .t { font-size: 12px; color: var(--fg2); font-weight: 700 }
+.sec a {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 5px;
+  font-size: 14px; color: var(--acc); text-decoration: none; padding: 6px 0 6px 12px;
+}
+/* 刷新中: 图标转圈, 再点无效 */
+.sec a.busy { pointer-events: none; opacity: .55 }
+.sec a.busy svg { animation: spin 1s linear infinite }
+@keyframes spin { to { transform: rotate(1turn) } }
+.list {
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  overflow-y: auto; scrollbar-width: none;
+  max-height: 242px; /* 行高 44px, 恒露 5.5 行: 半行截断即滚动提示 */
+}
+.list::-webkit-scrollbar { display: none }
+/* 未滑到底时底部渐隐提示还有下文 (JS 按 溢出/到底 切换 .more/.end) */
+.list.more:not(.end)::after {
+  content: ''; position: sticky; bottom: 0; display: block; height: 26px;
+  margin-top: -26px; pointer-events: none;
+  background: linear-gradient(transparent, var(--card));
+}
+/* "其他网络"独立小卡片: 手动输入是动作不是网络, 不进列表不随滚动 */
+.othercard {
+  margin-top: 8px; background: var(--card); border: 1px solid var(--line);
+  border-radius: 12px; display: flex; align-items: center; justify-content: center;
+  height: 44px; font-size: 14px; color: var(--fg2); cursor: pointer; position: relative;
+}
+.othercard input { position: absolute; opacity: 0; pointer-events: none }
+.othercard.on { background: var(--sel); font-weight: 600 }
+.row {
+  position: relative; display: flex; align-items: center; gap: 9px;
+  height: 44px; padding: 0 12px; font-size: 14px;
+  border-bottom: 1px solid var(--line); cursor: pointer;
+}
+.row:last-of-type { border-bottom: 0 }
+.row input { position: absolute; opacity: 0; pointer-events: none }
+.row .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.row .lk { width: 13px; height: 13px; flex: none; fill: var(--fg2) }
+.row .bars { margin-left: auto; display: flex; gap: 2px; align-items: flex-end; flex: none }
+.bars i { width: 3px; border-radius: 1px; background: var(--fg) }
+.bars i:nth-child(1) { height: 4px }
+.bars i:nth-child(2) { height: 7px }
+.bars i:nth-child(3) { height: 10px }
+.bars i:nth-child(4) { height: 13px }
+.b1 i:nth-child(n+2), .b2 i:nth-child(n+3), .b3 i:nth-child(n+4) { opacity: .22 }
+.row.on { background: var(--sel); font-weight: 600 }
+.empty { padding: 14px; font-size: 13px; color: var(--mut); text-align: center }
+
+/* "其他网络"手输框 (默认隐藏, JS 选中时展开) */
+.manual {
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  margin: 8px 0; padding: 9px 12px;
+}
+.manual .l { font-size: 11px; color: var(--mut); margin-bottom: 4px }
+.manual input {
+  width: 100%; border: 0; background: none; color: var(--fg);
+  font-size: 14px; outline: none;
+}
+
+/* 密码区: 标题随所选网络联动 (JS) */
+.pwtitle { font-size: 14px; font-weight: 700; margin: 16px 0 6px }
+.pw { position: relative }
+.pw input {
+  width: 100%; border: 1px solid var(--field); border-radius: 10px;
+  background: var(--card); color: var(--fg); font-size: 15px; padding: 12px 44px 12px 12px;
+}
+.eye {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  background: none; border: 0; padding: 10px; cursor: pointer;
+  color: var(--mut); fill: currentColor;
+}
+.go {
+  width: 100%; margin-top: 14px; border: 0; border-radius: 12px;
+  background: var(--btn); color: var(--bg); font-size: 15px; font-weight: 600;
+  padding: 13px; cursor: pointer;
+}
+.note { font-size: 11px; color: var(--mut); text-align: center; margin-top: 10px }
+.plink { display: inline-block; font-size: 13px; color: var(--acc);
+         text-decoration: none; margin: 0 0 4px }
+
+/* 结果页 (page_msg 复用 CSS 段) */
+.msg { text-align: center; padding: 48px 0 }
+.msg p { margin-top: 8px }
+</style>
+</head>
+<body>
+<main>
+<!--MSG_HEAD_END-->
+<div class="brand">INKDESK</div>
+<h1>inkdesk 配网</h1>
+<form method="POST" action="/save">
+  <div class="sec"><span class="t">可用网络</span><a href="/rescan" id="re"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg><span>刷新</span></a></div>
+  <div class="list">
+<!--AP_ROWS-->
+  </div>
+  <label class="othercard"><input type="radio" name="ssid" value="">
+    <span>＋ 其他网络…</span></label>
+  <div class="manual" id="manual" hidden>
+    <div class="l">网络名称</div>
+    <input name="ssid_manual" maxlength="32" placeholder="输入网络名称" autocomplete="off" aria-label="网络名称">
+  </div>
+  <div class="pwtitle" id="pwt">输入密码</div>
+  <div class="pw" id="pww">
+    <input type="password" name="pass" id="pass" maxlength="63"
+           autocomplete="new-password" placeholder="密码" aria-label="密码">
+    <button type="button" class="eye" id="eye" aria-label="显示或隐藏密码">
+      <svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 5C5.6 5 1.4 10.2 1 12c.4 1.8 4.6 7 11 7s10.6-5.2 11-7c-.4-1.8-4.6-7-11-7zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm0-2a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>
+    </button>
+  </div>
+  <button class="go" id="go">保存并连接</button>
+  <p class="note">保存后设备自动重启并连接</p>
+</form>
+<script>
+(function () {
+  function q(s) { return document.querySelector(s) }
+  var pwt = q('#pwt'), pww = q('#pww'), pass = q('#pass'), go = q('#go'),
+      manual = q('#manual'), mi = manual.querySelector('input');
+
+  /* 无 JS 时标题无数量; 有 JS 补上 (列表行是服务端拼的) */
+  function setCount(n) { q('.sec .t').textContent = '可用网络 · ' + n }
+  setCount(document.querySelectorAll('.row').length);
+
+  /* 底部渐隐 = 溢出(.more)且未滑到底(.end); 滚动条已隐藏, 渐隐是唯一提示 */
+  var list = q('.list');
+  function more() {
+    list.classList.toggle('more', list.scrollHeight > list.clientHeight);
+    list.classList.toggle('end', list.scrollTop + list.clientHeight > list.scrollHeight - 4);
+  }
+  list.addEventListener('scroll', more);
+  more();
+  addEventListener('resize', more);
+
+  function sel() {
+    var r = q('input[name=ssid]:checked');
+    if (!r) return;
+    var other = !r.value, open = r.dataset.open == '1';
+    manual.hidden = !other;
+    if (!other) mi.value = '';
+    document.querySelectorAll('.row, .othercard').forEach(function (x) {
+      x.classList.toggle('on', !!x.querySelector('input:checked'));
+    });
+    if (open) {
+      pww.style.display = 'none';
+      pwt.textContent = r.value + ' · 开放网络';
+      go.textContent = '直接连接';
+    } else if (other) {
+      pww.style.display = '';
+      pwt.textContent = '输入密码';
+      go.textContent = '保存并连接';
+      mi.focus();
+    } else {
+      pww.style.display = '';
+      pwt.textContent = '输入密码: ' + r.value;
+      go.textContent = '保存并连接';
+    }
+  }
+  /* 事件委托: 服务端拼的首屏行 + JS 重建的行共用一个监听 */
+  list.addEventListener('change', sel);
+  sel();
+
+  /* 刷新 = 只换数据不换页 (fetch /scan.json 局部重填, 已选网络/已输
+   * 密码保留). 图标与服务端 SVG_LOCK/SVG_OPEN 一致; SSID 走 textContent
+   * 防注入. 无 JS 时 href=/rescan 兜底整页刷新. */
+  var IC_LOCK = '<svg viewBox="0 0 24 24" class="lk"><path d="M17 9V7a5 5 0 0 0-10 0v2H5v13h14V9h-2zm-8-2a3 3 0 0 1 6 0v2H9V7z"/></svg>';
+  var IC_OPEN = '<svg viewBox="0 0 24 24" class="lk"><path d="M12 4C7.3 4 3.4 6.9 2 11c1.4 4.1 5.3 7 10 7s8.6-2.9 10-7c-1.4-4.1-5.3-7-10-7zm0 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-2a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg>';
+
+  function buildRow(ap, checked) {
+    var l = document.createElement('label');
+    l.className = 'row';
+    var r = document.createElement('input');
+    r.type = 'radio'; r.name = 'ssid'; r.value = ap.s; r.checked = checked;
+    if (ap.o) r.dataset.open = '1';
+    l.appendChild(r);
+    l.insertAdjacentHTML('beforeend', ap.o ? IC_OPEN : IC_LOCK);
+    var nm = document.createElement('span');
+    nm.className = 'n'; nm.textContent = ap.s;
+    var b = document.createElement('span');
+    b.className = 'bars b' + ap.r;
+    b.innerHTML = '<i></i><i></i><i></i><i></i>';
+    l.appendChild(nm); l.appendChild(b);
+    return l;
+  }
+
+  function fill(aps) {
+    var keep = q('input[name=ssid]:checked');
+    var keepV = keep ? keep.value : null; /* '' = 选了"其他网络" */
+    list.innerHTML = '';
+    aps.forEach(function (ap) { list.appendChild(buildRow(ap, ap.s === keepV)) });
+    if (!aps.length) {
+      var e = document.createElement('div');
+      e.className = 'empty'; e.textContent = '未扫描到网络，点"刷新"重试';
+      list.appendChild(e);
+    }
+    setCount(aps.length);
+    sel(); /* 行是重建的, 补一次选中态 (.on 高亮/标题联动) */
+    /* 原选中的网络这轮没扫到 -> 清选择 (密码框内容不动) */
+    if (keepV && !q('input[name=ssid]:checked')) {
+      pwt.textContent = '输入密码';
+      pww.style.display = '';
+      go.textContent = '保存并连接';
+    }
+    more();
+  }
+
+  var re = q('#re');
+  function doRefresh() {
+    if (re.classList.contains('busy')) return;
+    re.classList.add('busy');
+    fetch('/scan.json')
+      .then(function (r) { return r.json() })
+      .then(fill)
+      .catch(function () {})
+      .finally(function () { re.classList.remove('busy') });
+  }
+  re.addEventListener('click', function (ev) {
+    ev.preventDefault();
+    doRefresh();
+  });
+  /* 首屏赶上后台扫描还没完成 (列表空) -> 自动补一轮 */
+  if (!list.querySelectorAll('.row').length) doRefresh();
+  q('#eye').addEventListener('click', function () {
+    pass.type = pass.type == 'password' ? 'text' : 'password';
+  });
+})();
+</script>
+</main>
+</body>
+</html>

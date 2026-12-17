@@ -9,7 +9,7 @@ jobs:
     name: 主机端单测
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # test_qweather_parse 编译 managed_components/ 里的 cJSON (组件管理器
       # 拉取, 不入库), 先 reconfigure 取回; 镜像自带主机 gcc/cmake,
       # 单测一并在容器内跑
@@ -24,7 +24,7 @@ jobs:
     name: 固件构建
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # 镜像 tag 跟随 ESP-IDF docker: release-v6.1
       - name: Build
         uses: espressif/esp-idf-ci-action@v1
